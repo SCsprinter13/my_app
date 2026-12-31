@@ -102,8 +102,8 @@ def extract_filter_options(df):
 df = load_data()
 tower_options, harvester_options, mod_options = extract_filter_options(df)
 
-# Row 1: Rack, Starts With, Ends With, Length, Must Contain / Pattern
-r1c1, r1c2, r1c3, r1c4, r1c5 = st.columns([1.8, 1.1, 1.1, 0.8, 2.2])
+# Row 1: Rack, Starts With, Ends With, Must Contain / Pattern, Length
+r1c1, r1c2, r1c3, r1c4, r1c5 = st.columns([1.8, 1.1, 1.1, 2.2, 0.8])
 with r1c1:
     rack = st.text_input("Rack letters", placeholder="e.g. llavgtnale").strip().lower()
 with r1c2:
@@ -111,12 +111,12 @@ with r1c2:
 with r1c3:
     ends_with = st.text_input("Ends with", placeholder="e.g. s, ed, ing").strip().lower()
 with r1c4:
-    length_input = st.text_input("Length", placeholder="4 or 4-6").strip()
-with r1c5:
     must_include = st.text_input(
         'Must contain (jhef, "esh", al*a, al_a)',
         placeholder='e.g. al*a, al_a, "esh", or jhef'
     ).strip().lower()
+with r1c5:
+    length_input = st.text_input("Length", placeholder="4 or 4-6").strip()
 
 # Row 2: Unit Kind, Tower Filter, Harvester Filter, Mod Filter, Sort By
 r2c1, r2c2, r2c3, r2c4, r2c5 = st.columns([0.9, 1.3, 1.5, 1.3, 1.2])
@@ -139,10 +139,19 @@ with r3c1:
     level_mods = st.multiselect("Level Mods (matches all selected)", LEVEL_MOD_OPTIONS)
 with r3c2:
     must_clear_word = st.text_input("Lock word (Clear)", placeholder="e.g. department").strip().lower()
+if "clear_mode" not in st.session_state:
+    st.session_state.clear_mode = False
+
+def enable_clear_mode():
+    st.session_state.clear_mode = True
+
+def disable_clear_mode():
+    st.session_state.clear_mode = False
+
 with r3c3:
     st.write("")
     st.write("")
-    clear_rack_clicked = st.button("Clear Rack", type="primary", use_container_width=True)
+    st.button("Clear Rack", type="primary", use_container_width=True, on_click=enable_clear_mode)
 
 
 
@@ -150,13 +159,17 @@ with r3c3:
 
 
 
-def can_build(word, rack_counts):
+
+def can_build(word, rack_counts, wildcards=0):
     if not isinstance(word, str) or not word:
         return False
+    needed_wild = 0
     w_counts = Counter(word)
     for ch, cnt in w_counts.items():
         if cnt > rack_counts[ch]:
-            return False
+            needed_wild += cnt - rack_counts[ch]
+            if needed_wild > wildcards:
+                return False
     return True
 
 def pattern_to_regex(pat):
@@ -411,7 +424,8 @@ def build_rack_clear_table(
 
 
 
-if clear_rack_clicked:
+if st.session_state.clear_mode:
+    st.button("← Back to Regular Search", on_click=disable_clear_mode)
     if not rack:
         st.warning("Enter the letters in your rack first!")
     elif "?" in rack or "*" in rack:
@@ -484,14 +498,12 @@ else:
     if must_include and not filtered.empty:
         filtered = apply_letter_and_pattern_filter(filtered, must_include)
 
-    # Apply Rack Letter filter (skips search if ? or * is present)
+    # Apply Rack Letter filter (treats ? as wildcard in regular search)
     if rack and not filtered.empty:
-        if "?" in rack or "*" in rack:
-            st.info("Rack search skipped while `?` or `*` is in the rack box.")
-        else:
-            clean_rack = "".join(ch for ch in rack if ch.isalpha())
-            rack_counts = Counter(clean_rack)
-            filtered = filtered[filtered["word"].apply(lambda w: can_build(w, rack_counts))]
+        wildcards = rack.count("?")
+        clean_rack = "".join(ch for ch in rack if ch.isalpha())
+        rack_counts = Counter(clean_rack)
+        filtered = filtered[filtered["word"].apply(lambda w: can_build(w, rack_counts, wildcards))]
 
     if not filtered.empty and sort_col in filtered.columns:
         filtered = filtered.sort_values(by=sort_col, ascending=False)
